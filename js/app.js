@@ -376,6 +376,8 @@ function renderFlow(r){
     P.forEach(function(p){ C.forEach(function(c){ var f = p[1]*c[1]/tp; if (f > 1e-6 && p[0] !== c[0]) links.push({ s:byKey[p[0]], t:byKey[c[0]], v:f, item:it }); }); });
   });
   var maxV = 1e-9; links.forEach(function(l){ if (l.v > maxV) maxV = l.v; l.s.outs[l.item] = (l.s.outs[l.item]||0) + l.v; l.t.ins[l.item] = (l.t.ins[l.item]||0) + l.v; });
+  // Flow line thickness: thin for small rates, thicker for big ones (1.2 to 5 px).
+  function lineW(v){ return 1.2 + Math.sqrt(v / maxV) * 3.8; }
   // Columns: every machine sits left of the machines it feeds. Recycling loops are found first and left out.
   var stepN = nodes.filter(function(n){ return n.kind === 'step'; });
   var succ = {}, pred = {};
@@ -613,14 +615,14 @@ function renderFlow(r){
       d += route(sg.x1, sg.y1, sg.x2, sg.y2, sg.lx);
       if (chain[j+1].kind === 'dummy') d += ' H' + (colX(chain[j+1].col) + NW);
     }
-    paths.push({ d:d, l:l, w:1.5 + Math.sqrt(l.v / maxV) * 5 });
+    paths.push({ d:d, l:l, w:lineW(l.v) });
   });
   backs.forEach(function(l, i){
     var x1 = colX(l.s.col) + NW, y1 = l.s.y + portOff(l.s, 'out', l.item), x2 = colX(l.t.col), y2 = l.t.y + portOff(l.t, 'in', l.item);
     var by = maxB + 22 + i * 14, ox = 10 + i * 6, rr = 6;
     var d = 'M' + x1 + ' ' + y1 + ' H' + (x1 + ox - rr) + ' Q' + (x1 + ox) + ' ' + y1 + ' ' + (x1 + ox) + ' ' + (y1 + rr) + ' V' + (by - rr) + ' Q' + (x1 + ox) + ' ' + by + ' ' + (x1 + ox - rr) + ' ' + by +
       ' H' + (x2 - ox + rr) + ' Q' + (x2 - ox) + ' ' + by + ' ' + (x2 - ox) + ' ' + (by - rr) + ' V' + (y2 + rr) + ' Q' + (x2 - ox) + ' ' + y2 + ' ' + (x2 - ox + rr) + ' ' + y2 + ' H' + x2;
-    paths.push({ d:d, l:l, w:1.5 + Math.sqrt(l.v / maxV) * 5, back:true });
+    paths.push({ d:d, l:l, w:lineW(l.v), back:true });
   });
   var H = maxB + 30 + backs.length * 14, W = colX(cols.length - 1) + NW + 16;
   var Z = S.flowZoom || 1; S.flowW = W;
@@ -635,7 +637,7 @@ function renderFlow(r){
   }
   paths.forEach(function(p){
     var fl = ENG.isFluid(S.D, p.l.item);
-    var w = fl ? Math.max(p.w, 4.5) : p.w;
+    var w = fl ? Math.max(p.w, 3.6) : p.w;
     svg += '<path class="fl-e k' + kc(p.l.item) + (p.back ? ' back' : '') + '" d="' + p.d + '" stroke-width="' + w.toFixed(1) + '"><title>' + esc(iname(p.l.item) + ': ' + fmt(p.l.v) + '/min, ' + p.l.s.label + ' → ' + p.l.t.label) + '</title></path>';
     if (fl && !p.back) svg += '<path class="fl-core" d="' + p.d + '" stroke-width="' + (w * 0.4).toFixed(1) + '"></path>';
   });
