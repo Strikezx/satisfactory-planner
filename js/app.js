@@ -142,6 +142,8 @@ function loopNotice(r){
 
 /* ---------------- render: shell ---------------- */
 var rendering = false, rerender = false;
+// The box the player is typing in right now (set only during a redraw caused by typing).
+var typingIn = null;
 function render(){
   if (rendering){ rerender = true; return; }
   rendering = true;
@@ -154,13 +156,20 @@ function renderNow(){
   document.querySelectorAll('nav.tabs a').forEach(function(a){ if (a.dataset.tab === S.tab) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   var m = $('#main');
   var f = { plan:renderPlan, recipes:renderRecipes, node:renderNode, power:renderPower, transport:renderTransport, splits:renderSplits, factories:renderFactories, world:renderWorld }[S.tab];
-  var keep = document.activeElement && document.activeElement.id;
-  var pos = keep && document.activeElement.selectionStart;
+  var act = document.activeElement, keep = act && act.id;
+  var pos = keep && act.selectionStart;
   var fw0 = document.getElementById('flowwrap'), fsl = fw0 ? fw0.scrollLeft : null;
   m.innerHTML = f();
   var fw1 = document.getElementById('flowwrap'); if (fw1 && fsl != null) fw1.scrollLeft = fsl;
   if (Tour.box) tourPlace();
-  if (keep){ var el = document.getElementById(keep); if (el){ el.focus(); try { if (pos!=null && el.setSelectionRange) el.setSelectionRange(pos,pos); } catch(e){} } }
+  if (keep){
+    var el = document.getElementById(keep);
+    // Keep the box the player is typing in, so the cursor stays put. Number boxes
+    // don't report their cursor position, so a fresh box would put it at the start.
+    // Only while typing: once they leave the box, the fresh one shows any capped value.
+    if (el && act === typingIn && el.tagName === 'INPUT' && el.type === act.type && /^(number|text|search)$/.test(act.type)){ el.replaceWith(act); el = act; }
+    if (el){ el.focus(); try { if (pos!=null && el.setSelectionRange) el.setSelectionRange(pos,pos); } catch(e){} }
+  }
 }
 function toast(msg){ var t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(function(){ t.hidden = true; }, Math.max(2200, msg.length * 55)); }
 
@@ -1253,6 +1262,8 @@ document.addEventListener('click', function(e){
 });
 
 function onField(e){
+  // A redraw can make the browser fire 'change' on the box being typed in. That isn't the player finishing, so skip it.
+  if (rendering && e.type === 'change') return;
   var t = e.target, bind = t.dataset && t.dataset.bind; if (!bind) return;
   var p = plan(), w = world(), i = +t.dataset.i, v = t.type === 'checkbox' ? t.checked : t.value;
   var rer = true, immediate = e.type === 'change';
@@ -1333,10 +1344,21 @@ function onField(e){
   if (S.tab === 'plan') p.example = false;
   var solveToo = S.tab === 'plan' || S.tab === 'world' || S.tab === 'recipes';
   save();
-  var go = function(){ if (solveToo) resolve(); render(); };
+  var go = function(){ if (solveToo) resolve(); typingIn = e.type === 'input' ? t : null; lastTyped = typingIn; try { render(); } finally { typingIn = null; } };
   if ((t.type === 'text' || t.type === 'number' || t.type === 'range') && !immediate) later(go); else go();
 }
 document.addEventListener('input', onField);
+// Once the player leaves a box they typed in, redraw so it shows the value the planner is
+// using (for example a capped clock speed). If they left by clicking, wait for the click to finish.
+var lastTyped = null, pointerDown = false;
+document.addEventListener('pointerdown', function(){ pointerDown = true; }, true);
+document.addEventListener('pointerup', function(){ pointerDown = false; }, true);
+document.addEventListener('focusout', function(e){
+  if (rendering || e.target !== lastTyped) return;
+  lastTyped = null;
+  var go = function(){ document.removeEventListener('pointerup', up, true); setTimeout(render, 0); }, up = function(){ setTimeout(go, 0); };
+  if (pointerDown) document.addEventListener('pointerup', up, true); else go();
+});
 document.addEventListener('change', function(e){
   if (e.target.id === 'docsFile') return importFile(e.target);
   if (e.target.id === 'bkFile') return bkFile(e.target);
